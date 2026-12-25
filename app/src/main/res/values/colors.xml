@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="mi_green">#16A34A</color>
+    <color name="mi_blue">#0D84FF</color>
+    <color name="mi_orange">#F97316</color>
+    <color name="mi_red">#EF4444</color>
+    <color name="bg_page">#F3F5F9</color>
+    <color name="bg_card">#FFFFFF</color>
+    <color name="bg_muted">#EEF1F6</color>
+    <color name="text_primary">#111827</color>
+    <color name="text_secondary">#6B7280</color>
+    <color name="divider_subtle">#E5E7EB</color>
+    <color name="chart_bar_bg">#EBF0F5</color>
+    <color name="warn_bg">#FFF7ED</color>
+    <color name="warn_border">#FDBA74</color>
+    <color name="warn_text">#9A3412</color>
+</resources>
