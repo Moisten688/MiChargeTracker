@@ -5,9 +5,14 @@ on:
   push:
     branches: [ main, master ]
 
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -27,7 +32,14 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
 
       - name: Build Android APK
-        run: gradle assembleDebug --stacktrace
+        run: |
+          set -o pipefail
+          if ! gradle assembleDebug --stacktrace 2>&1 | tee /tmp/gradle.log; then
+            grep -E "e: |error:|FAILURE:|Exception" /tmp/gradle.log | head -n 15 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit 1
+          fi
 
       - name: Prepare downloadable APK
         run: |

@@ -30,8 +30,9 @@ import com.micharge.tracker.data.ChargeSession;
 import java.util.Locale;
 
 /**
- * 轻量级常驻充电监听服务
- * 插上充电线立即记录开始时间、电量、功率与温度，并在启用「一充电就自动打开」时自动弹出主界面。
+ * 轻量级常驻充电与掉电监听服务（适配小米澎湃 OS）
+ * - 插上充电线自动记录开始时间、实时温度、电压、电流、功率，并在启用「一充电就自动打开」时自动弹出主界面
+ * - 支持 90 秒短断连自动续接、实时掉电采样、以及实测速率校准的平滑两位小数电量递增
  */
 public class ChargingMonitorService extends Service {
 
@@ -43,17 +44,27 @@ public class ChargingMonitorService extends Service {
     private static final int NOTIF_MONITOR_ID = 1001;
     private static final int NOTIF_POPUP_ID = 1002;
     private static final long MIN_VALID_DURATION_MS = 5000L;
+    private static final long AUTO_RESUME_GAP_MS = 90_000L;
 
     public static volatile boolean isServiceRunning = false;
 
-    // 实时快照，供主界面毫秒级读取
+    // 实时硬件传感器快照，供 Compose 界面毫秒级读取
     public static volatile boolean liveIsCharging = false;
     public static volatile int liveLevel = 0;
     public static volatile float liveTempC = 0f;
     public static volatile float liveVoltageV = 0f;
     public static volatile int liveCurrentMa = 0;
     public static volatile float liveWatts = 0f;
-    public static volatile String livePlugType = "UNKNOWN";
+    public static volatile String livePlugType = "AC";
+    public static volatile String liveHealthLabel = "良好";
+    public static volatile String liveTechnology = "Li-poly";
+    public static volatile int liveCycleCount = -1;
+    public static volatile int liveChargeCounterMah = 0;
+
+    // 两位小数平滑递增校准状态（锁死系统整数真值，小数按实时充电速度平滑推进）
+    private static volatile int stepBaseLevel = 0;
+    private static volatile long stepStartTimeMs = 0L;
+    private static volatile double observedSecPerPct = 0.0;
 
     private ChargePrefs prefs;
     private ChargeDatabaseHelper db;
@@ -61,17 +72,102 @@ public class ChargingMonitorService extends Service {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int tickCounter = 0;
 
+    public static double smoothChargingPercent(long nowMs, boolean isCharging) {
+        int base = liveLevel;
+        if (!isCharging) return base;
+        if (base >= 100) return 100.0;
+        if (stepStartTimeMs <= 0L) {
+            stepBaseLevel = base;
+            stepStartTimeMs = nowMs;
+        }
+        double elapsedSec = Math.max(0.0, (nowMs - stepStartTimeMs) / 1000.0);
+        double secPerPct = observedSecPerPct > 3.0 ? observedSecPerPct : 42.0;
+        if (base >= 85) secPerPct = Math.max(secPerPct, 65.0);
+        double rawFrac = elapsedSec / Math.max(5.0, secPerPct);
+        double frac;
+        if (rawFrac <= 0.85) {
+            frac = rawFrac;
+        } else {
+            double excess = rawFrac - 0.85;
+            frac = 0.85 + 0.14 * (1.0 - Math.exp(-excess * 1.4));
+        }
+        return base + Math.min(0.99, Math.max(0.0, frac));
+    }
+
+    public static void startManualSession(Context context) {
+        ChargePrefs p = new ChargePrefs(context);
+        ChargeDatabaseHelper database = ChargeDatabaseHelper.getInstance(context);
+        if (p.getActiveSessionId() > 0) return;
+        long now = System.currentTimeMillis();
+        // Finish any active discharge
+        long disId = p.getActiveDischargeId();
+        if (disId > 0) {
+            database.finishDischarge(disId, now, liveLevel, p.getActiveDischargeMaxTemp());
+            p.clearActiveDischarge();
+        }
+        long id = database.startSession(now, liveLevel, p.getActivePlugType(), liveTempC, liveWatts);
+        p.saveActiveSession(id, now, liveLevel, p.getActivePlugType(), liveTempC, liveWatts, true);
+        stepBaseLevel = liveLevel;
+        stepStartTimeMs = now;
+        observedSecPerPct = 0.0;
+        database.recordBatterySample(now, liveLevel, true, liveTempC, liveVoltageV, liveCurrentMa, "manual", true);
+        broadcastStatic(context);
+    }
+
+    public static void stopCurrentSession(Context context) {
+        ChargePrefs p = new ChargePrefs(context);
+        ChargeDatabaseHelper database = ChargeDatabaseHelper.getInstance(context);
+        long now = System.currentTimeMillis();
+        long activeId = p.getActiveSessionId();
+        if (activeId > 0) {
+            database.finishSession(activeId, now, liveLevel, p.getActiveMaxTemp(), p.getActivePeakWatts(), p.isIgnoreShortEnabled(), MIN_VALID_DURATION_MS);
+            p.clearActiveSession();
+            p.setLastManualStopTime(now);
+            long dId = database.startDischarge(now, liveLevel, liveTempC);
+            p.saveActiveDischarge(dId, now, liveLevel, liveTempC);
+            database.recordBatterySample(now, liveLevel, false, liveTempC, liveVoltageV, 0, "manual_stop", true);
+            broadcastStatic(context);
+        }
+    }
+
+    public static void updateActivePlugMode(Context context, String plugType) {
+        ChargePrefs p = new ChargePrefs(context);
+        p.setActivePlugType(plugType);
+        long activeId = p.getActiveSessionId();
+        if (activeId > 0) {
+            ChargeDatabaseHelper.getInstance(context).updateSessionPlugType(activeId, plugType);
+        }
+        broadcastStatic(context);
+    }
+
+    public static void recordManualSample(Context context) {
+        long now = System.currentTimeMillis();
+        ChargePrefs p = new ChargePrefs(context);
+        boolean active = p.getActiveSessionId() > 0 || liveIsCharging;
+        ChargeDatabaseHelper.getInstance(context).recordBatterySample(
+                now, liveLevel, active, liveTempC, liveVoltageV, liveCurrentMa, "manual", true
+        );
+        broadcastStatic(context);
+    }
+
+    private static void broadcastStatic(Context context) {
+        Intent i = new Intent(ACTION_CHARGE_STATE_UPDATED);
+        i.setPackage(context.getPackageName());
+        context.sendBroadcast(i);
+    }
+
     private final Runnable liveTicker = new Runnable() {
         @Override
         public void run() {
-            if (!liveIsCharging) return;
+            boolean hasActive = prefs != null && prefs.getActiveSessionId() > 0;
+            if (!liveIsCharging && !hasActive) return;
             refreshLiveElectricalMetrics();
             tickCounter++;
             long activeId = prefs.getActiveSessionId();
             if (activeId > 0 && tickCounter % 5 == 0) {
                 long now = System.currentTimeMillis();
                 prefs.updateActiveHeartbeat(now, liveLevel, liveTempC, liveWatts, livePlugType);
-                db.updateActiveSession(activeId, now, liveLevel, prefs.getActiveMaxTemp(), prefs.getActivePeakWatts(), livePlugType);
+                db.updateActiveSession(activeId, now, liveLevel, prefs.getActiveMaxTemp(), prefs.getActivePeakWatts(), prefs.getActivePlugType());
             }
             if (tickCounter % 15 == 0) {
                 updateMonitorNotification();
@@ -94,7 +190,25 @@ public class ChargingMonitorService extends Service {
                 handleChargerDisconnected();
             } else if (Intent.ACTION_BATTERY_CHANGED.equals(action)) {
                 boolean wasCharging = liveIsCharging;
+                int prevLevel = liveLevel;
                 readBatteryIntent(intent);
+                long now = System.currentTimeMillis();
+
+                // 校准两位小数增速
+                if (liveLevel != prevLevel) {
+                    if (liveIsCharging && liveLevel > stepBaseLevel && stepStartTimeMs > 0) {
+                        double dt = (now - stepStartTimeMs) / 1000.0;
+                        int delta = liveLevel - stepBaseLevel;
+                        if (dt >= 4.0 && dt <= 900.0 && delta > 0) {
+                            double sampleRate = dt / delta;
+                            observedSecPerPct = observedSecPerPct > 0 ? (observedSecPerPct * 0.55 + sampleRate * 0.45) : sampleRate;
+                        }
+                    }
+                    stepBaseLevel = liveLevel;
+                    stepStartTimeMs = now;
+                    db.recordBatterySample(now, liveLevel, liveIsCharging, liveTempC, liveVoltageV, liveCurrentMa, "battery", false);
+                }
+
                 if (liveIsCharging && !wasCharging) {
                     handleChargerConnected(true);
                 } else if (!liveIsCharging && wasCharging) {
@@ -102,12 +216,16 @@ public class ChargingMonitorService extends Service {
                 } else if (liveIsCharging) {
                     long activeId = prefs.getActiveSessionId();
                     if (activeId > 0) {
-                        long now = System.currentTimeMillis();
                         prefs.updateActiveHeartbeat(now, liveLevel, liveTempC, liveWatts, livePlugType);
-                        db.updateActiveSession(activeId, now, liveLevel, prefs.getActiveMaxTemp(), prefs.getActivePeakWatts(), livePlugType);
+                        db.updateActiveSession(activeId, now, liveLevel, prefs.getActiveMaxTemp(), prefs.getActivePeakWatts(), prefs.getActivePlugType());
                     }
                     sendStateBroadcast();
                 } else {
+                    long disId = prefs.getActiveDischargeId();
+                    if (disId > 0) {
+                        prefs.updateActiveDischargeTemp(liveTempC);
+                        db.updateActiveDischarge(disId, now, liveLevel, prefs.getActiveDischargeMaxTemp());
+                    }
                     sendStateBroadcast();
                 }
             }
@@ -142,12 +260,12 @@ public class ChargingMonitorService extends Service {
         createNotificationChannels();
         startAsForeground();
 
-        // 读取当前实时电池状态，自动修复上次异常退出未结束的会话
         Intent sticky = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         readBatteryIntent(sticky);
+        stepBaseLevel = liveLevel;
+        stepStartTimeMs = System.currentTimeMillis();
         reconcileInitialState();
 
-        // 动态注册充电连接、断开、电量变化广播（Android 8+ 唯一实时秒响方式）
         IntentFilter filter = new IntentFilter();
         filter.addAction(Intent.ACTION_POWER_CONNECTED);
         filter.addAction(Intent.ACTION_POWER_DISCONNECTED);
@@ -193,6 +311,7 @@ public class ChargingMonitorService extends Service {
 
     private void reconcileInitialState() {
         long activeId = prefs.getActiveSessionId();
+        long now = System.currentTimeMillis();
         if (liveIsCharging) {
             if (activeId <= 0) {
                 handleChargerConnected(false);
@@ -200,8 +319,8 @@ public class ChargingMonitorService extends Service {
                 startLiveTicker();
             }
         } else {
-            if (activeId > 0) {
-                long endMs = prefs.getActiveLastSeen() > 0 ? prefs.getActiveLastSeen() : System.currentTimeMillis();
+            if (activeId > 0 && !prefs.isManualSession()) {
+                long endMs = prefs.getActiveLastSeen() > 0 ? prefs.getActiveLastSeen() : now;
                 db.finishSession(
                         activeId,
                         endMs,
@@ -213,19 +332,49 @@ public class ChargingMonitorService extends Service {
                 );
                 prefs.clearActiveSession();
             }
+            if (prefs.getActiveDischargeId() <= 0) {
+                long dId = db.startDischarge(now, liveLevel, liveTempC);
+                prefs.saveActiveDischarge(dId, now, liveLevel, liveTempC);
+            }
         }
+        db.recordBatterySample(now, liveLevel, liveIsCharging, liveTempC, liveVoltageV, liveCurrentMa, "init", false);
     }
 
     private void handleChargerConnected(boolean shouldAutoOpen) {
         liveIsCharging = true;
         refreshLiveElectricalMetrics();
         long now = System.currentTimeMillis();
-        long activeId = prefs.getActiveSessionId();
 
-        if (activeId <= 0) {
-            long newId = db.startSession(now, liveLevel, livePlugType, liveTempC, liveWatts);
-            prefs.saveActiveSession(newId, now, liveLevel, livePlugType, liveTempC, liveWatts);
+        // 结束当前离电会话
+        long disId = prefs.getActiveDischargeId();
+        if (disId > 0) {
+            db.finishDischarge(disId, now, liveLevel, prefs.getActiveDischargeMaxTemp());
+            prefs.clearActiveDischarge();
         }
+
+        long activeId = prefs.getActiveSessionId();
+        if (activeId <= 0) {
+            // 90 秒内防抖自动续接上次会话
+            boolean resumed = false;
+            if (prefs.isAntiFlickerEnabled()) {
+                ChargeSession last = db.getLastFinishedSession();
+                long manualStopDiff = Math.abs(now - prefs.getLastManualStopTime());
+                if (last != null && last.endTime > 0 && (now - last.endTime) >= -5000L && (now - last.endTime) <= AUTO_RESUME_GAP_MS && manualStopDiff > 5000L) {
+                    db.reopenSessionAsActive(last.id);
+                    prefs.saveActiveSession(last.id, last.startTime, last.startLevel, last.plugType, Math.max(last.maxTemp, liveTempC), Math.max(last.peakWatts, liveWatts), false);
+                    resumed = true;
+                }
+            }
+            if (!resumed) {
+                long newId = db.startSession(now, liveLevel, livePlugType, liveTempC, liveWatts);
+                prefs.saveActiveSession(newId, now, liveLevel, livePlugType, liveTempC, liveWatts, false);
+            }
+        }
+
+        stepBaseLevel = liveLevel;
+        stepStartTimeMs = now;
+        observedSecPerPct = 0.0;
+        db.recordBatterySample(now, liveLevel, true, liveTempC, liveVoltageV, liveCurrentMa, "connect", true);
 
         startLiveTicker();
         updateMonitorNotification();
@@ -258,7 +407,11 @@ public class ChargingMonitorService extends Service {
             prefs.clearActiveSession();
         }
 
-        // 取消临时弹出通知
+        // 立刻开始新一轮离电续航记录
+        long dId = db.startDischarge(now, liveLevel, liveTempC);
+        prefs.saveActiveDischarge(dId, now, liveLevel, liveTempC);
+        db.recordBatterySample(now, liveLevel, false, liveTempC, liveVoltageV, 0, "disconnect", true);
+
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (nm != null) nm.cancel(NOTIF_POPUP_ID);
 
@@ -272,9 +425,6 @@ public class ChargingMonitorService extends Service {
         handler.postDelayed(liveTicker, 1000L);
     }
 
-    /**
-     * 核心：一插上充电线立刻自动打开 App（适配锁屏亮屏 + 小米后台弹出 + 兜底全屏通知）
-     */
     @SuppressWarnings("deprecation")
     private void autoLaunchDashboard() {
         Intent launchIntent = new Intent(this, MainActivity.class);
@@ -286,7 +436,6 @@ public class ChargingMonitorService extends Service {
         );
         launchIntent.putExtra(EXTRA_FROM_CHARGER, true);
 
-        // 若开启了锁屏亮屏，唤醒屏幕 3.5 秒
         if (prefs.isWakeOnLockScreenEnabled()) {
             try {
                 PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
@@ -306,7 +455,6 @@ public class ChargingMonitorService extends Service {
         } catch (Exception ignored) {
         }
 
-        // 同时发送一条高优先级提醒（若用户未授予小米「后台弹出界面」，点横幅也可 1 秒进入）
         try {
             PendingIntent pi = PendingIntent.getActivity(
                     this,
@@ -316,8 +464,8 @@ public class ChargingMonitorService extends Service {
             );
             Notification popup = new NotificationCompat.Builder(this, CHANNEL_POPUP_ID)
                     .setSmallIcon(R.drawable.ic_bolt_notif)
-                    .setContentTitle("⚡ 已开始充电 · 当前电量 " + liveLevel + "%")
-                    .setContentText("正在统计本次充电时长与功率，点击查看详情")
+                    .setContentTitle("已开始充电 · 当前电量 " + liveLevel + "%")
+                    .setContentText("正在实时记录充电时长与功率，点击查看")
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setCategory(NotificationCompat.CATEGORY_ALARM)
                     .setAutoCancel(true)
@@ -333,7 +481,7 @@ public class ChargingMonitorService extends Service {
         }
     }
 
-    private void readBatteryIntent(@Nullable Intent intent) {
+    public void readBatteryIntent(@Nullable Intent intent) {
         if (intent == null) return;
         int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
         int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
@@ -353,8 +501,6 @@ public class ChargingMonitorService extends Service {
             livePlugType = "USB";
         } else if (plugged == BatteryManager.BATTERY_PLUGGED_WIRELESS) {
             livePlugType = "WIRELESS";
-        } else if (!liveIsCharging) {
-            livePlugType = "UNKNOWN";
         }
 
         int tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0);
@@ -363,11 +509,38 @@ public class ChargingMonitorService extends Service {
         int voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0);
         liveVoltageV = voltageMv > 100 ? (voltageMv / 1000.0f) : voltageMv;
 
+        int health = intent.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_GOOD);
+        switch (health) {
+            case BatteryManager.BATTERY_HEALTH_GOOD: liveHealthLabel = "良好"; break;
+            case BatteryManager.BATTERY_HEALTH_OVERHEAT: liveHealthLabel = "偏热预警"; break;
+            case BatteryManager.BATTERY_HEALTH_DEAD: liveHealthLabel = "衰减严重"; break;
+            case BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE: liveHealthLabel = "电压偏高"; break;
+            case BatteryManager.BATTERY_HEALTH_COLD: liveHealthLabel = "温度偏低"; break;
+            default: liveHealthLabel = "正常"; break;
+        }
+
+        String tech = intent.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY);
+        if (tech != null && !tech.isEmpty()) liveTechnology = tech;
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            int cyc = intent.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1);
+            if (cyc >= 0) liveCycleCount = cyc;
+        }
+
         refreshLiveElectricalMetrics();
     }
 
     private void refreshLiveElectricalMetrics() {
-        if (!liveIsCharging || batteryManager == null) {
+        if (batteryManager == null) return;
+        try {
+            int chargeCounterUah = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER);
+            if (chargeCounterUah > 0) {
+                liveChargeCounterMah = chargeCounterUah / 1000;
+            }
+        } catch (Exception ignored) {
+        }
+
+        if (!liveIsCharging) {
             liveCurrentMa = 0;
             liveWatts = 0f;
             return;
@@ -375,9 +548,8 @@ public class ChargingMonitorService extends Service {
         try {
             int rawCurrent = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
             int absCurrent = Math.abs(rawCurrent);
-            // 兼容不同小米机型单位（微安 µA 或 毫安 mA）
             int ma = absCurrent > 25000 ? (absCurrent / 1000) : absCurrent;
-            if (ma > 30000) ma = 0; // 过滤异常哨兵值 (Integer.MIN_VALUE)
+            if (ma > 30000) ma = 0;
             liveCurrentMa = ma;
             if (liveVoltageV > 1f && ma > 0) {
                 liveWatts = (ma / 1000.0f) * liveVoltageV;
@@ -425,11 +597,11 @@ public class ChargingMonitorService extends Service {
         ChargeDatabaseHelper.StatsSummary today = db.getSummarySince(ChargeDatabaseHelper.getStartOfTodayMs());
         String title;
         String text;
-        if (liveIsCharging) {
+        if (liveIsCharging || prefs.getActiveSessionId() > 0) {
             long start = prefs.getActiveStartTime();
             long elapsed = start > 0 ? Math.max(0L, System.currentTimeMillis() - start) : 0L;
-            title = String.format(Locale.CHINA, "⚡ 正在充电 %d%% · 已充 %s", liveLevel, ChargeSession.formatDurationCompact(elapsed));
-            text = String.format(Locale.CHINA, "今日第 %d 次充电 · 今日累计 %s", Math.max(1, today.count), ChargeSession.formatDurationCompact(today.totalDurationMs));
+            title = String.format(Locale.CHINA, "正在充电 %d%% · 已充 %s", liveLevel, ChargeSession.formatDurationCompact(elapsed));
+            text = String.format(Locale.CHINA, "今日第 %d 次充电 · 累计 %s", Math.max(1, today.count), ChargeSession.formatDurationCompact(today.totalDurationMs));
         } else {
             title = "米充记 · 充电自动监听中";
             text = String.format(Locale.CHINA, "今日已充 %d 次 · 累计 %s · 插线自动打开", today.count, ChargeSession.formatDurationCompact(today.totalDurationMs));
