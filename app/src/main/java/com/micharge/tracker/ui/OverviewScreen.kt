@@ -1,5 +1,7 @@
 package com.micharge.tracker.ui
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -55,9 +59,9 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 1:1 复刻 iOS v2.0.1 方案 A「概况」页：
- * - 纯白画布 + 用户指定黑白动漫人物壁纸满屏展示（面部 100% 不遮挡）
- * - 顶部极简液态玻璃胶囊（点机名改名 + 右上角点选 3D 电池液态配色）
+ * 1:1 复刻 v2.0.1 方案 A「概况」页（全彩多壁纸版）：
+ * - 全彩动漫壁纸满屏展示（4 张支持右上角一键切换，面部 100% 不遮挡）
+ * - 顶部极简液态玻璃胶囊（点机名改名 + 换壁纸 + 壁纸/电池液态配色选择）
  * - 底部柔白羽化雾层承托高透水晶 3D 电池（可手指拖动倾斜）+ 极简排版充电数据 + 双胶囊操作行
  */
 @Composable
@@ -65,6 +69,8 @@ fun OverviewScreen(
     state: MiChargeSnapshot,
     onRenameDevice: (String?) -> Unit,
     onSelectLiquidStyle: (BatteryLiquidStyle) -> Unit,
+    onNextWallpaper: () -> Unit,
+    onSelectWallpaper: (Int) -> Unit,
     onChangePlugMode: (String) -> Unit,
     onStartManualCharge: () -> Unit,
     onStopCharge: () -> Unit
@@ -87,19 +93,39 @@ fun OverviewScreen(
             .fillMaxSize()
             .background(Color.White)
     ) {
-        // 1. 纯白画布上的黑白漫画人物壁纸（顶对齐完整展现两位人物面部，延伸到底栏后方）
-        Image(
-            painter = painterResource(id = R.drawable.bg_manga_hero),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            alignment = Alignment.TopCenter,
+        // 1. 全屏全彩动漫壁纸（4 张平滑交叉淡入切换，人物面部位于上方清晰展示区）
+        Crossfade(
+            targetState = state.currentWallpaper,
+            animationSpec = tween(durationMillis = 420),
+            label = "wallpaperFade"
+        ) { preset ->
+            Image(
+                painter = painterResource(id = preset.drawableRes),
+                contentDescription = preset.title,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // 1.5 顶部极轻柔白状态栏通透光幕（保证全彩图上方状态栏时钟电量图标清晰）
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .padding(top = 6.dp)
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(82.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.42f),
+                            Color.White.copy(alpha = 0.14f),
+                            Color.Transparent
+                        )
+                    )
+                )
         )
 
-        // 2. 底部柔白羽化雾层（既完全保留上半部人物清晰，又让下方 3D 电池、数据与液态玻璃底栏干净清晰）
+        // 2. 底部柔白羽化雾层（保留上半部全彩人物鲜活通透，同时让下方 3D 电池、数据与液态玻璃底栏清晰优雅）
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -109,10 +135,10 @@ fun OverviewScreen(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
                             0.00f to Color.White.copy(alpha = 0.00f),
-                            0.20f to Color.White.copy(alpha = 0.46f),
-                            0.40f to Color.White.copy(alpha = 0.88f),
-                            0.66f to Color.White.copy(alpha = 0.97f),
-                            1.00f to Color(0xFAFAFBFD)
+                            0.18f to Color.White.copy(alpha = 0.42f),
+                            0.38f to Color.White.copy(alpha = 0.84f),
+                            0.64f to Color.White.copy(alpha = 0.94f),
+                            1.00f to Color(0xF6F8FAFD)
                         )
                     )
                 )
@@ -166,17 +192,32 @@ fun OverviewScreen(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            LiquidGlassPill(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clickable { showColorDialog = true }
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Palette,
-                    contentDescription = "电池配色",
-                    tint = Color(0xFF16181F),
-                    modifier = Modifier.size(17.dp)
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LiquidGlassPill(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clickable { onNextWallpaper() }
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Shuffle,
+                        contentDescription = "切换壁纸",
+                        tint = Color(0xFF16181F),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                LiquidGlassPill(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clickable { showColorDialog = true }
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Palette,
+                        contentDescription = "壁纸与电池配色",
+                        tint = Color(0xFF16181F),
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
             }
         }
 
@@ -406,7 +447,7 @@ fun OverviewScreen(
                     value = renameDraft,
                     onValueChange = { renameDraft = it },
                     singleLine = true,
-                    placeholder = { Text("例如：Xiaomi 18 Pro Max") }
+                    placeholder = { Text("例如：我的手机") }
                 )
             },
             confirmButton = {
@@ -430,9 +471,52 @@ fun OverviewScreen(
     if (showColorDialog) {
         AlertDialog(
             onDismissRequest = { showColorDialog = false },
-            title = { Text("3D 水晶电池液态配色", fontWeight = FontWeight.Bold) },
+            title = { Text("彩色壁纸与 3D 电池配色", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("选择首页全彩壁纸", color = Color(0xFF6B7280), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ColorWallpaperPreset.entries.forEach { wp ->
+                            val isSel = state.wallpaperIndex == wp.index
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onSelectWallpaper(wp.index) },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(0.68f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .border(
+                                            width = if (isSel) 2.2.dp else 0.8.dp,
+                                            color = if (isSel) Color(0xFF14171F) else Color(0x22000000),
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = wp.drawableRes),
+                                        contentDescription = wp.title,
+                                        contentScale = ContentScale.Crop,
+                                        alignment = Alignment.TopCenter,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                Text(
+                                    text = wp.title,
+                                    color = if (isSel) Color(0xFF10131A) else Color(0xFF7B8290),
+                                    fontSize = 9.5.sp,
+                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    Text("3D 水晶电池液态配色", color = Color(0xFF6B7280), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                     BatteryLiquidStyle.entries.forEach { style ->
                         val selected = state.liquidStyle == style
                         val dotCol = when (style) {
@@ -450,7 +534,7 @@ fun OverviewScreen(
                                     onSelectLiquidStyle(style)
                                     showColorDialog = false
                                 }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
@@ -464,11 +548,11 @@ fun OverviewScreen(
                                 text = style.label,
                                 color = if (selected) Color.White else Color(0xFF181B22),
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
+                                fontSize = 13.5.sp,
                                 modifier = Modifier.weight(1f)
                             )
                             if (selected) {
-                                Icon(Icons.Outlined.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Outlined.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
                             }
                         }
                     }

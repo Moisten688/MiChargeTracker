@@ -1,9 +1,9 @@
-name: Build Xiaomi APK
+name: Build Android Color APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, weathering-color ]
 
 concurrency:
   group: build-apk-${{ github.ref }}
@@ -44,11 +44,11 @@ jobs:
       - name: Prepare downloadable APK
         run: |
           mkdir -p release-out
-          cp app/build/outputs/apk/debug/app-debug.apk release-out/MiChargeTracker.apk
-          ls -lh release-out/MiChargeTracker.apk
+          cp app/build/outputs/apk/debug/app-debug.apk release-out/TenkiCharge.apk
+          ls -lh release-out/TenkiCharge.apk
 
-      - name: Upload MiChargeTracker.apk
+      - name: Upload TenkiCharge.apk
         uses: actions/upload-artifact@v4
         with:
-          name: MiChargeTracker-APK
-          path: release-out/MiChargeTracker.apk
+          name: TenkiCharge-Android-APK
+          path: release-out/TenkiCharge.apk

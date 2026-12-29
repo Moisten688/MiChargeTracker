@@ -3,6 +3,7 @@ package com.micharge.tracker.ui
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import com.micharge.tracker.R
 import com.micharge.tracker.data.ChargeDatabaseHelper
 import com.micharge.tracker.data.ChargePrefs
 import com.micharge.tracker.data.ChargeSession
@@ -15,6 +16,17 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+enum class ColorWallpaperPreset(val index: Int, val title: String, val drawableRes: Int) {
+    UMBRELLA_SKY(0, "晴空微雨", R.drawable.bg_color_2),
+    WATER_PRAYER(1, "浮水祈愿", R.drawable.bg_color_4),
+    SUNSET_GAZE(2, "夕暮相望", R.drawable.bg_color_1),
+    SUNLIT_WINDOW(3, "窗畔微光", R.drawable.bg_color_3);
+
+    companion object {
+        fun fromIndex(idx: Int): ColorWallpaperPreset = entries.firstOrNull { it.index == idx } ?: UMBRELLA_SKY
+    }
+}
 
 enum class BatteryLiquidStyle(val key: String, val label: String) {
     ICE_BLUE("iceBlue", "冰蓝水晶"),
@@ -64,9 +76,10 @@ data class OvernightReport(
 
 data class MiChargeSnapshot(
     val nowMs: Long = System.currentTimeMillis(),
-    val deviceName: String = "Xiaomi",
-    val designCapacityMah: Int = 5500,
+    val deviceName: String = "Android",
+    val designCapacityMah: Int = 5000,
     val liquidStyle: BatteryLiquidStyle = BatteryLiquidStyle.ICE_BLUE,
+    val wallpaperIndex: Int = 0,
     val level: Int = 0,
     val isPhysicallyCharging: Boolean = false,
     val tempC: Float = 0f,
@@ -98,6 +111,9 @@ data class MiChargeSnapshot(
 ) {
     val activeLiquidStyle: BatteryLiquidStyle
         get() = if (liveCharge.isActive) liquidStyle else BatteryLiquidStyle.MERCURY
+
+    val currentWallpaper: ColorWallpaperPreset
+        get() = ColorWallpaperPreset.fromIndex(wallpaperIndex)
 }
 
 object MiChargeRepository {
@@ -244,6 +260,7 @@ object MiChargeRepository {
             deviceName = prefs.getDisplayDeviceName(),
             designCapacityMah = capacity,
             liquidStyle = BatteryLiquidStyle.fromKey(prefs.getBatteryLiquidStyle()),
+            wallpaperIndex = prefs.getWallpaperIndex(),
             level = level,
             isPhysicallyCharging = ChargingMonitorService.liveIsCharging,
             tempC = ChargingMonitorService.liveTempC,

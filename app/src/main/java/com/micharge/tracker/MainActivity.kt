@@ -47,6 +47,7 @@ import com.micharge.tracker.data.ChargeDatabaseHelper
 import com.micharge.tracker.data.ChargePrefs
 import com.micharge.tracker.service.ChargingMonitorService
 import com.micharge.tracker.ui.BatteryHealthScreen
+import com.micharge.tracker.ui.ColorWallpaperPreset
 import com.micharge.tracker.ui.DrainAnalysisScreen
 import com.micharge.tracker.ui.LiquidGlassTabBar
 import com.micharge.tracker.ui.MiChargeRepository
@@ -74,7 +75,7 @@ class MainActivity : ComponentActivity() {
             ChargingMonitorService.ensureStarted(this)
             showBannerToast("已开启通知权限，后台守卫运行中")
         } else {
-            showBannerToast("建议开启通知权限以保障小米后台保活")
+            showBannerToast("建议开启通知权限以保障后台保活")
         }
     }
 
@@ -183,6 +184,17 @@ class MainActivity : ComponentActivity() {
                                 tick++
                                 showBannerToast("已切换为「${style.label}」")
                             },
+                            onNextWallpaper = {
+                                val nextIdx = (snapshot.wallpaperIndex + 1) % ColorWallpaperPreset.entries.size
+                                prefs.setWallpaperIndex(nextIdx)
+                                tick++
+                                showBannerToast("壁纸：${ColorWallpaperPreset.fromIndex(nextIdx).title}")
+                            },
+                            onSelectWallpaper = { idx ->
+                                prefs.setWallpaperIndex(idx)
+                                tick++
+                                showBannerToast("已切换壁纸「${ColorWallpaperPreset.fromIndex(idx).title}」")
+                            },
                             onChangePlugMode = { plugCode ->
                                 ChargingMonitorService.updateActivePlugMode(this@MainActivity, plugCode)
                                 tick++
@@ -208,7 +220,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onExportDrainCsv = {
                                 exportCsvAndShare(
-                                    prefix = "MiCharge_Drain_",
+                                    prefix = "TenkiCharge_Drain_",
                                     csvContent = db.exportDrainCsv()
                                 )
                             }
@@ -255,6 +267,11 @@ class MainActivity : ComponentActivity() {
                                 tick++
                                 showBannerToast("已切换为「${style.label}」")
                             },
+                            onSelectWallpaper = { idx ->
+                                prefs.setWallpaperIndex(idx)
+                                tick++
+                                showBannerToast("已切换首页壁纸「${ColorWallpaperPreset.fromIndex(idx).title}」")
+                            },
                             onRestartService = {
                                 prefs.setMonitorEnabled(true)
                                 ChargingMonitorService.ensureStarted(this@MainActivity)
@@ -275,13 +292,13 @@ class MainActivity : ComponentActivity() {
                             },
                             onExportChargeCsv = {
                                 exportCsvAndShare(
-                                    prefix = "MiCharge_Sessions_",
+                                    prefix = "TenkiCharge_Sessions_",
                                     csvContent = db.exportCsv()
                                 )
                             },
                             onExportDrainCsv = {
                                 exportCsvAndShare(
-                                    prefix = "MiCharge_Drain_",
+                                    prefix = "TenkiCharge_Drain_",
                                     csvContent = db.exportDrainCsv()
                                 )
                             },

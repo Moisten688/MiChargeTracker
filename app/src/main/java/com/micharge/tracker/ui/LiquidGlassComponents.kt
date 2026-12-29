@@ -413,23 +413,24 @@ fun LiquidGlassPill(
     )
 }
 
-/** 子分页（掉电分析 / 电池体检 / 统计日历 / 设置）统一的偏白淡墨动漫底纹背景 */
+/** 子分页（掉电分析 / 电池体检 / 统计日历 / 设置）统一的柔和全彩动漫透底背景 */
 @Composable
-fun AiryMangaTabBackground(modifier: Modifier = Modifier) {
+fun AiryMangaTabBackground(
+    modifier: Modifier = Modifier,
+    wallpaperRes: Int = R.drawable.bg_color_2
+) {
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFFF7F8FA))
+            .background(Color(0xFFF6F8FC))
     ) {
         Image(
-            painter = painterResource(id = R.drawable.bg_manga_hero),
+            painter = painterResource(id = wallpaperRes),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             alignment = Alignment.TopCenter,
-            alpha = 0.13f,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = 36.dp)
+            alpha = 0.34f,
+            modifier = Modifier.fillMaxSize()
         )
         Box(
             modifier = Modifier
@@ -437,9 +438,9 @@ fun AiryMangaTabBackground(modifier: Modifier = Modifier) {
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.42f),
-                            Color.White.copy(alpha = 0.16f),
-                            Color(0xFFF5F7FB).copy(alpha = 0.56f)
+                            Color.White.copy(alpha = 0.44f),
+                            Color.White.copy(alpha = 0.24f),
+                            Color(0xFFF5F8FD).copy(alpha = 0.56f)
                         )
                     )
                 )
@@ -447,7 +448,7 @@ fun AiryMangaTabBackground(modifier: Modifier = Modifier) {
     }
 }
 
-/** 子页面半透白色磨砂卡片容器（轻透出偏白动漫底纹） */
+/** 子页面半透白色磨砂卡片容器（轻透出柔和全彩动漫底纹） */
 @Composable
 fun FrostedTabCard(
     modifier: Modifier = Modifier,
@@ -458,10 +459,10 @@ fun FrostedTabCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(10.dp, shape, ambientColor = Color(0x120E1624), spotColor = Color(0x160E1624))
+            .shadow(10.dp, shape, ambientColor = Color(0x140E1624), spotColor = Color(0x180E1624))
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.82f))
-            .border(1.dp, Color.White.copy(alpha = 0.95f), shape)
+            .background(Color.White.copy(alpha = 0.84f))
+            .border(1.dp, Color.White.copy(alpha = 0.96f), shape)
             .border(0.5.dp, Color(0x10000000), shape),
         content = content
     )

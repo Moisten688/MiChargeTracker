@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.micharge.tracker.R
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -74,7 +75,7 @@ fun BatteryHealthScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        AiryMangaTabBackground()
+        AiryMangaTabBackground(wallpaperRes = R.drawable.bg_color_4)
 
         Column(
             modifier = Modifier
@@ -94,7 +95,7 @@ fun BatteryHealthScreen(
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "小米实时硬件传感器 · 电池健康 · 充电习惯评估",
+                    text = "安卓实时硬件传感器 · 电池健康 · 充电习惯评估",
                     color = Color(0xFF6B7280),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium
@@ -347,12 +348,12 @@ fun BatteryHealthScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "用于精准换算每次充入与掉电的 mAh 容量，可一键选择常用小米机型容量或手动输入：",
+                        text = "用于精准换算每次充入与掉电的 mAh 容量，可一键选择常见电池容量或手动输入：",
                         fontSize = 12.sp,
                         color = Color(0xFF565D6B)
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(5000, 5500, 6000, 6500).forEach { preset ->
+                        listOf(4500, 5000, 5500, 6000).forEach { preset ->
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)

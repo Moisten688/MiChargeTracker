@@ -603,7 +603,7 @@ public class ChargingMonitorService extends Service {
             title = String.format(Locale.CHINA, "正在充电 %d%% · 已充 %s", liveLevel, ChargeSession.formatDurationCompact(elapsed));
             text = String.format(Locale.CHINA, "今日第 %d 次充电 · 累计 %s", Math.max(1, today.count), ChargeSession.formatDurationCompact(today.totalDurationMs));
         } else {
-            title = "米充记 · 充电自动监听中";
+            title = "晴充记 · 充电自动监听中";
             text = String.format(Locale.CHINA, "今日已充 %d 次 · 累计 %s · 插线自动打开", today.count, ChargeSession.formatDurationCompact(today.totalDurationMs));
         }
 

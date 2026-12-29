@@ -16,6 +16,7 @@ public class ChargePrefs {
     private static final String KEY_DEVICE_NAME = "custom_device_name";
     private static final String KEY_DESIGN_CAPACITY_MAH = "design_capacity_mah";
     private static final String KEY_LIQUID_STYLE = "battery_liquid_style"; // iceBlue | rubyRed | emerald | mercury
+    private static final String KEY_WALLPAPER_INDEX = "selected_wallpaper_index";
 
     private static final String KEY_ACTIVE_ID = "active_session_id";
     private static final String KEY_ACTIVE_START_TIME = "active_start_time";
@@ -60,14 +61,16 @@ public class ChargePrefs {
         if (custom != null && !custom.trim().isEmpty()) {
             return custom.trim();
         }
+        String brand = Build.BRAND != null ? Build.BRAND.trim() : "";
         String model = Build.MODEL != null ? Build.MODEL.trim() : "";
         if (!model.isEmpty()) {
-            if (model.toLowerCase().startsWith("xiaomi") || model.toLowerCase().startsWith("redmi")) {
-                return model;
+            if (!brand.isEmpty() && !model.toLowerCase().startsWith(brand.toLowerCase())) {
+                String niceBrand = brand.substring(0, 1).toUpperCase() + brand.substring(1);
+                return niceBrand + " " + model;
             }
-            return "Xiaomi " + model;
+            return model;
         }
-        return "我的小米手机";
+        return "我的安卓手机";
     }
 
     public void setCustomDeviceName(String name) {
@@ -79,7 +82,7 @@ public class ChargePrefs {
     }
 
     public int getDesignCapacityMah() {
-        return prefs.getInt(KEY_DESIGN_CAPACITY_MAH, 5500);
+        return prefs.getInt(KEY_DESIGN_CAPACITY_MAH, 5000);
     }
 
     public void setDesignCapacityMah(int mah) {
@@ -93,6 +96,16 @@ public class ChargePrefs {
 
     public void setBatteryLiquidStyle(String style) {
         prefs.edit().putString(KEY_LIQUID_STYLE, style == null ? "iceBlue" : style).apply();
+    }
+
+    public int getWallpaperIndex() {
+        int idx = prefs.getInt(KEY_WALLPAPER_INDEX, 0);
+        return Math.max(0, Math.min(3, idx));
+    }
+
+    public void setWallpaperIndex(int index) {
+        int safe = ((index % 4) + 4) % 4;
+        prefs.edit().putInt(KEY_WALLPAPER_INDEX, safe).apply();
     }
 
     public long getActiveSessionId() { return prefs.getLong(KEY_ACTIVE_ID, -1L); }

@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.micharge.tracker.R
 import com.micharge.tracker.data.ChargeDatabaseHelper
 import com.micharge.tracker.data.ChargeSession
 import java.text.SimpleDateFormat
@@ -65,7 +66,7 @@ fun DrainAnalysisScreen(
     var chartMode by remember { mutableIntStateOf(0) } // 0=24h, 1=48h, 2=7d
 
     Box(modifier = Modifier.fillMaxSize()) {
-        AiryMangaTabBackground()
+        AiryMangaTabBackground(wallpaperRes = R.drawable.bg_color_2)
 
         Column(
             modifier = Modifier

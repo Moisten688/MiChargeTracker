@@ -1,5 +1,6 @@
 package com.micharge.tracker.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,10 +39,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.micharge.tracker.R
 import com.micharge.tracker.util.XiaomiPermissionHelper
 
 @Composable
@@ -51,6 +56,7 @@ fun SettingsScreen(
     onToggleAntiFlicker: (Boolean) -> Unit,
     onToggleIgnoreShort: (Boolean) -> Unit,
     onSelectLiquidStyle: (BatteryLiquidStyle) -> Unit,
+    onSelectWallpaper: (Int) -> Unit,
     onRestartService: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onMergeFragmented: () -> Unit,
@@ -61,12 +67,13 @@ fun SettingsScreen(
     val context = LocalContext.current
     var showClearConfirm by remember { mutableStateOf(false) }
 
+    val isXiaomi = remember { XiaomiPermissionHelper.isXiaomiDevice() }
     val hasOverlay = XiaomiPermissionHelper.hasOverlayPermission(context)
     val hasBatteryExemption = XiaomiPermissionHelper.isIgnoringBatteryOptimizations(context)
     val hasNotif = XiaomiPermissionHelper.hasNotificationPermission(context)
 
     Box(modifier = Modifier.fillMaxSize()) {
-        AiryMangaTabBackground()
+        AiryMangaTabBackground(wallpaperRes = R.drawable.bg_color_1)
 
         Column(
             modifier = Modifier
@@ -86,14 +93,14 @@ fun SettingsScreen(
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "小米澎湃 OS 插线自启守卫 · 液态外观 · 数据导出",
+                    text = "安卓插线自启守卫 · 彩色壁纸与液态外观 · 数据导出",
                     color = Color(0xFF6B7280),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium
                 )
             }
 
-            // 卡片 1：小米澎湃 OS「一插线自动打开」权限中心
+            // 卡片 1：安卓「一插线自动打开」权限中心（自动适配小米与各品牌安卓）
             FrostedTabCard {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -105,7 +112,12 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("澎湃 OS 一插线自动打开", color = Color(0xFF11141C), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = if (isXiaomi) "澎湃 OS 一插线自动打开" else "安卓一插线自动打开权限",
+                                color = Color(0xFF11141C),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                             Text("开启以下权限即可实现锁屏/桌面插线秒开", color = Color(0xFF7B8290), fontSize = 11.sp)
                         }
                         Box(
@@ -126,31 +138,37 @@ fun SettingsScreen(
 
                     PermissionRow(
                         title = "悬浮窗权限",
-                        subtitle = "允许充电时从后台立即弹出米充记",
+                        subtitle = "允许充电时从后台立即弹出晴充记",
                         granted = hasOverlay,
                         actionLabel = if (hasOverlay) "已开启" else "去开启",
                         onClick = { XiaomiPermissionHelper.openOverlaySettings(context) }
                     )
                     HairlineDivider()
                     PermissionRow(
-                        title = "后台弹出界面 & 锁屏显示",
-                        subtitle = "小米「其他权限」页内勾选这两项",
+                        title = if (isXiaomi) "后台弹出界面 & 锁屏显示" else "应用权限管理（后台弹窗/锁屏显示）",
+                        subtitle = if (isXiaomi) "小米「其他权限」页内勾选这两项" else "在系统应用详情中允许后台弹出界面与锁屏显示",
                         granted = null,
                         actionLabel = "去核对",
-                        onClick = { XiaomiPermissionHelper.openXiaomiBackgroundPopupSettings(context) }
+                        onClick = {
+                            if (isXiaomi) XiaomiPermissionHelper.openXiaomiBackgroundPopupSettings(context)
+                            else XiaomiPermissionHelper.openAppDetails(context)
+                        }
                     )
                     HairlineDivider()
                     PermissionRow(
-                        title = "应用自启动",
+                        title = "应用自启动 / 后台保活",
                         subtitle = "手机重启后自动恢复后台充电监听",
                         granted = null,
                         actionLabel = "去开启",
-                        onClick = { XiaomiPermissionHelper.openXiaomiAutoStartSettings(context) }
+                        onClick = {
+                            if (isXiaomi) XiaomiPermissionHelper.openXiaomiAutoStartSettings(context)
+                            else XiaomiPermissionHelper.openAppDetails(context)
+                        }
                     )
                     HairlineDivider()
                     PermissionRow(
-                        title = "省电策略设为「无限制」",
-                        subtitle = "防止小米后台清理中断充电计时",
+                        title = "电池优化设为「无限制」",
+                        subtitle = "防止系统省电清理中断充电计时",
                         granted = hasBatteryExemption,
                         actionLabel = if (hasBatteryExemption) "已无限制" else "去设置",
                         onClick = { XiaomiPermissionHelper.openBatteryOptimizationSettings(context) }
@@ -176,7 +194,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(2.dp))
 
                     SettingSwitchRow(
-                        title = "插上充电线自动打开米充记",
+                        title = "插上充电线自动打开晴充记",
                         subtitle = "监测到通电立即拉起概况充电界面",
                         checked = state.autoOpenEnabled,
                         onCheckedChange = onToggleAutoOpen
@@ -205,12 +223,55 @@ fun SettingsScreen(
                 }
             }
 
-            // 卡片 3：3D 电池液态配色 & 碎片合并
+            // 卡片 3：4 张全彩壁纸选择 + 3D 电池液态配色 & 碎片合并
             FrostedTabCard {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    Text("首页全彩动漫壁纸", color = Color(0xFF11141C), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ColorWallpaperPreset.entries.forEach { wp ->
+                            val selected = state.wallpaperIndex == wp.index
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onSelectWallpaper(wp.index) },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(0.70f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .border(
+                                            width = if (selected) 2.4.dp else 0.8.dp,
+                                            color = if (selected) Color(0xFF14171F) else Color(0x20000000),
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = wp.drawableRes),
+                                        contentDescription = wp.title,
+                                        contentScale = ContentScale.Crop,
+                                        alignment = Alignment.TopCenter,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                Text(
+                                    text = wp.title,
+                                    color = if (selected) Color(0xFF10131A) else Color(0xFF7B8290),
+                                    fontSize = 10.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+
+                    HairlineDivider()
+
                     Text("3D 水晶电池液态配色", color = Color(0xFF11141C), fontSize = 14.sp, fontWeight = FontWeight.Bold)
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -289,7 +350,7 @@ fun SettingsScreen(
             }
 
             Text(
-                text = "米充记 v2.0.1 · 100% 本地离线运行 · 不上传任何隐私数据",
+                text = "晴充记 v2.0.1 · 100% 本地离线运行 · 不上传任何隐私数据",
                 color = Color(0xFF8A91A0),
                 fontSize = 11.sp,
                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 2.dp)

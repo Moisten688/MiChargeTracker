@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.micharge.tracker.R
 import com.micharge.tracker.data.ChargeDatabaseHelper
 import com.micharge.tracker.data.ChargeSession
 import java.text.SimpleDateFormat
@@ -85,7 +86,7 @@ fun StatsCalendarScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        AiryMangaTabBackground()
+        AiryMangaTabBackground(wallpaperRes = R.drawable.bg_color_3)
 
         Column(
             modifier = Modifier
